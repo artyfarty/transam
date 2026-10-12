@@ -29,11 +29,14 @@ type Toast = string | { text: string; info?: boolean; action?: { label: string; 
 function pathErrorToast(r: Extract<OpenPathResult, { ok: false }>, fix: { label: string; run: () => void }): Toast {
   if (r.reason === 'unmapped')
     return { text: `${r.daemonPath} is on the server, and no path mapping says where it is on this computer.`, action: fix };
-  if (r.reason === 'missing')
+  if (r.reason === 'missing') {
+    const local = r.localPath ?? r.daemonPath;
+    const cut = Math.max(local.lastIndexOf('\\'), local.lastIndexOf('/'));
     return {
-      text: `${r.localPath} (mapped from ${r.daemonPath}) isn't reachable — is the share mounted, and is the mapping right?`,
+      text: `Can't reach “${local.slice(cut + 1)}” in ${local.slice(0, cut) || local}. Is the drive connected, and does the path mapping point to the right folder?`,
       action: fix,
     };
+  }
   return `Couldn't open ${r.localPath ?? r.daemonPath}: ${r.message}`;
 }
 
@@ -502,7 +505,7 @@ export function App() {
   }
   // Open/reveal a daemon path locally; explain a failure and offer the fix.
   const openDaemonPath = useCallback(async (how: 'open' | 'reveal', daemonPath: string, downloadDir: string) => {
-    const r = await (how === 'open' ? window.api.openPath(daemonPath) : window.api.showItem(daemonPath));
+    const r = await (how === 'open' ? window.api.openPath(daemonPath, downloadDir) : window.api.showItem(daemonPath, downloadDir));
     if (r.ok) return;
     const fix = {
       label: 'Path mappings…',

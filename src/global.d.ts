@@ -26,8 +26,8 @@ declare global {
       pickFolder(): Promise<{ local: string; remote: string } | null>;
       pickTorrent(): Promise<{ metainfo: string; name: string } | null>;
       parseTorrent(input: { url?: string; metainfo?: string }): Promise<TorrentPreview | { error: string }>;
-      openPath(daemonPath: string): Promise<OpenPathResult>;
-      showItem(daemonPath: string): Promise<OpenPathResult>;
+      openPath(daemonPath: string, downloadDir?: string): Promise<OpenPathResult>;
+      showItem(daemonPath: string, downloadDir?: string): Promise<OpenPathResult>;
       checkUpdate(): Promise<UpdateInfo | null>;
       openRelease(url: string): Promise<void>;
       associate(): Promise<string>;

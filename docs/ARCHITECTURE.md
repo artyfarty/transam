@@ -77,7 +77,12 @@ Open/reveal never hands an unresolved path to the OS — Windows answers a raw
 `/mnt/…` with a meaningless shell error. `resolveLocal` returns `unmapped` (no
 mapping matched and the path doesn't exist here as-is — a daemon on this same
 machine needs no mapping) or `missing` (mapped, but the share isn't reachable);
-the renderer turns either into a toast with a **Path mappings…** button that
+an incomplete file is looked for as named, with Transmission's `.part` suffix
+(`rename-partial-files`), and both of those under the session's `incomplete-dir`
+when enabled (the renderer passes the torrent's download dir so main can swap the
+prefix). A **reveal** of a file that still isn't found opens its folder, else the
+torrent's download folder — only when neither is reachable does it fail. The
+renderer turns a failure into a toast with a **Path mappings…** button that
 opens the Connect dialog scrolled to the mappings, with a row pre-started for
 the torrent's download dir when none covers it.
 

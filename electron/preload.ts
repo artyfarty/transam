@@ -35,8 +35,10 @@ const api = {
   pickTorrent: (): Promise<{ metainfo: string; name: string } | null> => ipcRenderer.invoke('dialog:pickTorrent'),
   parseTorrent: (input: { url?: string; metainfo?: string }): Promise<TorrentPreview | { error: string }> =>
     ipcRenderer.invoke('add:parse', input),
-  openPath: (daemonPath: string): Promise<OpenPathResult> => ipcRenderer.invoke('shell:openPath', daemonPath),
-  showItem: (daemonPath: string): Promise<OpenPathResult> => ipcRenderer.invoke('shell:showItem', daemonPath),
+  openPath: (daemonPath: string, downloadDir?: string): Promise<OpenPathResult> =>
+    ipcRenderer.invoke('shell:openPath', daemonPath, downloadDir),
+  showItem: (daemonPath: string, downloadDir?: string): Promise<OpenPathResult> =>
+    ipcRenderer.invoke('shell:showItem', daemonPath, downloadDir),
   checkUpdate: (): Promise<UpdateInfo | null> => ipcRenderer.invoke('app:checkUpdate'),
   openRelease: (url: string): Promise<void> => ipcRenderer.invoke('shell:openRelease', url),
   associate: (): Promise<string> => ipcRenderer.invoke('app:associate'),

@@ -4,6 +4,12 @@ Each `## <version>` section becomes the notes of the matching GitHub release
 (`.github/workflows/release.yml` on tagging, `release-notes.yml` when this file
 changes later). Write for users: what changed for them, not the diff.
 
+## 0.4.1 — 2026-10-12
+
+### Fixed
+- **Show in Explorer works for files that are still downloading.** Transmission keeps those as `name.part` (and possibly in a separate incomplete-downloads folder), so Transam reported them as unreachable. It now finds them there; and if a file isn't on disk yet, it opens the download folder instead of showing an error.
+- The "can't reach" message is shorter and names the file and folder instead of repeating the full path twice.
+
 ## 0.4.0 — 2026-10-09
 
 ### New

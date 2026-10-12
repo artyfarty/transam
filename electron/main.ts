@@ -122,15 +122,53 @@ function remoteToLocal(cfg: ServerConfig, remote: string): string | null {
  * No mapping is fine only when the daemon path exists here as-is (daemon on
  * this machine).
  */
-function resolveLocal(daemonPath: string): { local: string } | Extract<OpenPathResult, { ok: false }> {
+async function resolveLocal(
+  daemonPath: string,
+  downloadDir?: string,
+): Promise<{ local: string } | Extract<OpenPathResult, { ok: false }>> {
   const cfg = loadConfig();
   const mapped = cfg ? remoteToLocal(cfg, daemonPath) : null;
-  if (mapped == null) {
-    if (path.isAbsolute(daemonPath) && fs.existsSync(daemonPath)) return { local: daemonPath };
+  if (mapped == null && !(path.isAbsolute(daemonPath) && fs.existsSync(daemonPath)))
     return { ok: false, reason: 'unmapped', daemonPath };
+  for (const p of await daemonCandidates(daemonPath, downloadDir)) {
+    const local = cfg ? remoteToLocal(cfg, p) ?? p : p;
+    if (fs.existsSync(local)) return { local };
   }
-  if (!fs.existsSync(mapped)) return { ok: false, reason: 'missing', daemonPath, localPath: mapped };
-  return { local: mapped };
+  return { ok: false, reason: 'missing', daemonPath, localPath: mapped ?? daemonPath };
+}
+
+/**
+ * Where a torrent's file may actually be on the daemon right now: as named, or
+ * — while incomplete — with Transmission's ".part" suffix (rename-partial-files)
+ * and/or under the incomplete-dir instead of the download dir.
+ */
+async function daemonCandidates(daemonPath: string, downloadDir?: string): Promise<string[]> {
+  const out = [daemonPath, `${daemonPath}.part`];
+  const dd = downloadDir?.replace(/\/+$/, '');
+  if (!dd || DEMO || !daemonPath.startsWith(dd + '/')) return out;
+  try {
+    const r = await ensureClient().call('session-get', { fields: ['incomplete-dir', 'incomplete-dir-enabled'] });
+    const s = r.arguments as { 'incomplete-dir'?: string; 'incomplete-dir-enabled'?: boolean } | undefined;
+    const inc = s?.['incomplete-dir-enabled'] ? s['incomplete-dir']?.replace(/\/+$/, '') : undefined;
+    if (inc) {
+      const moved = inc + daemonPath.slice(dd.length);
+      out.push(moved, `${moved}.part`);
+    }
+  } catch {
+    /* offline: the plain candidates are all we can try */
+  }
+  return out;
+}
+
+/**
+ * "Reveal" of a file that isn't there (yet): its own folder, else the torrent's
+ * download folder — never something further up.
+ */
+function revealFallbackDir(local: string, downloadDir?: string): string | null {
+  const cfg = loadConfig();
+  const dd = downloadDir && cfg ? remoteToLocal(cfg, downloadDir) : null;
+  for (const d of [path.dirname(local), dd]) if (d && fs.existsSync(d)) return d;
+  return null;
 }
 
 // --- update check (GitHub releases) -----------------------------------------
@@ -332,17 +370,23 @@ function registerIpc(): void {
   );
 
   // Open a file/folder that lives on the daemon, via its mapped local path.
-  ipcMain.handle('shell:openPath', async (_e, daemonPath: string): Promise<OpenPathResult> => {
-    const r = resolveLocal(daemonPath);
+  ipcMain.handle('shell:openPath', async (_e, daemonPath: string, downloadDir?: string): Promise<OpenPathResult> => {
+    const r = await resolveLocal(daemonPath, downloadDir);
     if (!('local' in r)) return r;
     const err = await shell.openPath(r.local); // '' on success, else an error message
     return err ? { ok: false, reason: 'failed', daemonPath, localPath: r.local, message: err } : { ok: true };
   });
 
   // Reveal a file/folder in the OS file manager (selects it).
-  ipcMain.handle('shell:showItem', async (_e, daemonPath: string): Promise<OpenPathResult> => {
-    const r = resolveLocal(daemonPath);
-    if (!('local' in r)) return r;
+  ipcMain.handle('shell:showItem', async (_e, daemonPath: string, downloadDir?: string): Promise<OpenPathResult> => {
+    const r = await resolveLocal(daemonPath, downloadDir);
+    if (!('local' in r)) {
+      // the file itself isn't there (yet), but its folder is: show that instead
+      const dir = r.reason === 'missing' && r.localPath ? revealFallbackDir(r.localPath, downloadDir) : null;
+      if (!dir) return r;
+      const err = await shell.openPath(dir);
+      return err ? { ok: false, reason: 'failed', daemonPath, localPath: dir, message: err } : { ok: true };
+    }
     shell.showItemInFolder(r.local);
     return { ok: true };
   });
