@@ -397,6 +397,29 @@ function registerIpc(): void {
     if (url.startsWith(`https://github.com/${REPO}/releases/`)) void shell.openExternal(url);
   });
 
+  // Destination-guess log: one JSON line per add (what was suggested, why, and
+  // where it actually went), so a bad guess can be looked at afterwards. Local
+  // only; rotated to destination.1.jsonl past 1 MB.
+  const destLogDir = () => path.join(app.getPath('userData'), 'logs');
+  ipcMain.handle('log:dest', (_e, entry: Record<string, unknown>) => {
+    if (DEMO) return;
+    try {
+      const dir = destLogDir();
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, 'destination.jsonl');
+      if (fs.existsSync(file) && fs.statSync(file).size > 1024 * 1024)
+        fs.renameSync(file, path.join(dir, 'destination.1.jsonl'));
+      fs.appendFileSync(file, JSON.stringify(entry) + '\n');
+    } catch {
+      /* logging must never break adding */
+    }
+  });
+  ipcMain.handle('log:open', async (): Promise<string> => {
+    const dir = destLogDir();
+    fs.mkdirSync(dir, { recursive: true });
+    return shell.openPath(dir);
+  });
+
   // OS regional locale (for date/number formatting in the renderer).
   ipcMain.handle('app:getLocale', () => app.getSystemLocale());
 

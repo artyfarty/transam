@@ -16,7 +16,7 @@ import { Splitter } from './components/Splitter';
 import { ContextMenu, type MenuItem } from './components/ContextMenu';
 import { matchesFilter, type Filter } from './filters';
 import { sortTorrents, type SortState } from './sort';
-import { seriesKey, suggestDir } from './series';
+import { seriesKey, suggestDest } from './series';
 import { DEFAULT_LABEL_RULES, labelsForPath, type LabelRule } from './labelRules';
 import { setDateLocale, REVEAL_LABEL } from './format';
 import { loadJSON, saveJSON } from './persist';
@@ -124,6 +124,10 @@ export function App() {
     });
   }, [torrents]);
 
+  const suggestFor = useCallback(
+    (name: string) => suggestDest(name, torrents, recentDirs, seriesHist[seriesKey(name)]),
+    [torrents, recentDirs, seriesHist],
+  );
   const dirSuggestions = useMemo(() => {
     const freq = new Map<string, number>();
     for (const t of torrents) if (t.downloadDir) freq.set(t.downloadDir, (freq.get(t.downloadDir) ?? 0) + 1);
@@ -249,6 +253,9 @@ export function App() {
   // Update check against GitHub releases (on startup, unless turned off).
   const [checkUpdates, setCheckUpdates] = useState<boolean>(() => loadJSON('checkUpdates', true));
   useEffect(() => saveJSON('checkUpdates', checkUpdates), [checkUpdates]);
+  // guess the Add dialog's destination from the torrent's name (src/series.ts)
+  const [guessDest, setGuessDest] = useState<boolean>(() => loadJSON('guessDest', true));
+  useEffect(() => saveJSON('guessDest', guessDest), [guessDest]);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const runUpdateCheck = useCallback(async (manual: boolean) => {
     try {
@@ -710,6 +717,8 @@ export function App() {
           onPersonalLabel={setPersonalLabel}
           checkUpdates={checkUpdates}
           onCheckUpdates={setCheckUpdates}
+          guessDest={guessDest}
+          onGuessDest={setGuessDest}
           onClose={() => setShowPrefs(false)}
         />
       )}
@@ -787,7 +796,7 @@ export function App() {
           prefill={addQueue[0]?.p ?? null}
           suggestions={dirSuggestions}
           defaultDir={recentDirs[0] ?? ''}
-          suggestDir={(name) => suggestDir(name, torrents) ?? seriesHist[seriesKey(name)]}
+          suggest={guessDest ? suggestFor : undefined}
           onCancel={closeAdd}
           onAdd={async (opts) => {
             const mine = personalLabel.trim();
@@ -800,9 +809,33 @@ export function App() {
             });
             if (!r.ok) throw new Error(r.result);
             recordDir(opts.downloadDir);
+            if (opts.guess)
+              void window.api.logDest({
+                at: new Date().toISOString(),
+                release: opts.guess.release,
+                renamedTo: opts.name,
+                suggested: opts.guess.dir,
+                reason: opts.guess.reason,
+                chosen: opts.downloadDir,
+                overridden: (opts.downloadDir ?? '') !== (opts.guess.dir ?? ''),
+              });
+            const args = r.arguments as Record<string, { id: number; name: string; hashString: string } | undefined>;
+            const added = args?.['torrent-added'];
+            // torrent-add only takes `labels` from rpc-version 17 (Transmission 4);
+            // older daemons drop it silently, so set them explicitly. The path
+            // rules go in the same call — the auto-apply effect would otherwise
+            // race this and overwrite one set of labels with the other.
+            if (added) {
+              // (with the daemon's default folder the path isn't known here — leave the rules to the effect)
+              if (opts.downloadDir) seenIds.current?.add(added.id);
+              const ruled = opts.downloadDir ? labelsForPath(opts.downloadDir, labelRules) : [];
+              const labels = [...new Set([...(mine ? [mine] : []), ...ruled])];
+              if (labels.length) {
+                const lr = await window.api.set([added.id], { labels });
+                if (!lr.ok) setToast(`Added, but couldn't set labels: ${lr.result}`);
+              }
+            }
             if (opts.name) {
-              const args = r.arguments as Record<string, { id: number; name: string; hashString: string } | undefined>;
-              const added = args?.['torrent-added'];
               if (!added) setToast('That torrent is already on the server — it was not renamed');
               else if (opts.metainfo) {
                 // the .torrent carries the real names, so rename right away

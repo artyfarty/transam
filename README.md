@@ -34,8 +34,11 @@
   (name, size, file list) before adding, choose where to save, and **rename**
   it (the file or top folder — magnets are renamed once their metadata arrives).
   Torrents and individual files can be renamed later too (right-click / F2). Picks the
-  destination smartly: recent folders, and a **series guesser** that drops new
-  episodes next to the rest of the show (newest season wins).
+  destination smartly: new episodes go next to the rest of the show (newest
+  season wins); a movie goes to the last folder used for one, and a new series
+  to where your shows live. The dialog says why it picked the folder, and **▾**
+  lists the best-matching recent folders first. Can be turned off; every guess
+  is logged locally so a bad one can be looked into.
 - **Details** — overview with a piece-availability map and per-torrent seeding
   limits; Files (with per-file progress, priorities, double-click to open);
   Peers; Trackers.
@@ -114,7 +117,7 @@ A native Windows build can also be assembled without wine — see
 ## Docs
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — process model, IPC surface,
-  data flow, path mapping, series heuristic, durability, packaging.
+  data flow, path mapping, destination guess, durability, packaging.
 - [docs/RPC.md](docs/RPC.md) — Transmission RPC methods and fields used.
 
 Dependencies are pinned to specific, well-aged versions; `.npmrc` sets

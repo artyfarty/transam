@@ -1,19 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { OpenAddPayload, TorrentPreview } from '../../shared/types';
 import { humanSize } from '../format';
+import { describeReason, type DestReason, type DestSuggestion } from '../series';
 import { badName, selectStem } from './RenameDialog';
 
 interface Props {
   prefill?: OpenAddPayload | null;
   suggestions?: string[];
   defaultDir?: string;
-  suggestDir?: (name: string) => string | undefined;
-  /** `name` is set only when the user renamed it (the daemon renames right after adding) */
-  onAdd: (opts: { url?: string; metainfo?: string; downloadDir?: string; paused: boolean; name?: string }) => Promise<void>;
+  /** destination guess from the torrent's name; absent when guessing is off */
+  suggest?: (name: string) => DestSuggestion;
+  /**
+   * `name` is set only when the user renamed it (the daemon renames right after
+   * adding); `guess` is what was suggested, for the destination log
+   */
+  onAdd: (opts: {
+    url?: string;
+    metainfo?: string;
+    downloadDir?: string;
+    paused: boolean;
+    name?: string;
+    guess?: { dir?: string; reason: DestReason; release: string };
+  }) => Promise<void>;
   onCancel: () => void;
 }
 
-export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggestDir, onAdd, onCancel }: Props) {
+// dropdown heading for the top group, per kind of guess
+const TOP_GROUP: Partial<Record<DestReason['kind'], string>> = {
+  single: 'Recent folders for non-series',
+  seriesParent: 'Where recent series live',
+  otherSeason: 'This show',
+};
+
+export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggest, onAdd, onCancel }: Props) {
   const opened = !!(prefill?.url || prefill?.metainfo);
   const [step, setStep] = useState<'source' | 'preview'>(opened ? 'preview' : 'source');
   const [url, setUrl] = useState(prefill?.url ?? '');
@@ -27,6 +46,7 @@ export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggestD
   // what the torrent (single file) or its top folder will be called on disk
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dirMenu, setDirMenu] = useState(false);
 
   async function parse(input: { url?: string; metainfo?: string }) {
     setParsing(true);
@@ -52,10 +72,20 @@ export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggestD
 
   // suggest a destination from the parsed name until the user edits it
   // (a renamed "Show S01E02" can match the series better than the release name)
+  const guess = useMemo(
+    () => (preview && suggest ? suggest(name.trim() || preview.name) : null),
+    [preview, name, suggest],
+  );
   useEffect(() => {
     if (!preview || dirTouched) return;
-    setDir(suggestDir?.(name.trim() || preview.name) ?? defaultDir);
-  }, [preview, name, dirTouched, suggestDir, defaultDir]);
+    setDir(guess?.dir ?? defaultDir);
+  }, [preview, guess, dirTouched, defaultDir]);
+  const groups: { title: string; dirs: string[] }[] = guess
+    ? [
+        { title: TOP_GROUP[guess.reason.kind] ?? 'Suggested', dirs: guess.top },
+        { title: 'Other recent folders', dirs: guess.rest },
+      ]
+    : [{ title: 'Recent folders', dirs: suggestions }];
 
   async function pickFile() {
     const r = await window.api.pickTorrent();
@@ -70,7 +100,13 @@ export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggestD
     setBusy(true);
     setErr('');
     try {
-      await onAdd({ ...preview.source, downloadDir: dir.trim() || undefined, paused, name: renamed ? n : undefined });
+      await onAdd({
+        ...preview.source,
+        downloadDir: dir.trim() || undefined,
+        paused,
+        name: renamed ? n : undefined,
+        guess: guess ? { dir: guess.dir, reason: guess.reason, release: preview.name } : undefined,
+      });
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
@@ -172,10 +208,18 @@ export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggestD
                       placeholder="default"
                     />
                     <datalist id="destDirs">
-                      {suggestions.map((s) => (
+                      {groups.flatMap((g) => g.dirs).map((s) => (
                         <option key={s} value={s} />
                       ))}
                     </datalist>
+                    <button
+                      className="dest-toggle"
+                      title="Pick a recent folder"
+                      onClick={() => setDirMenu((v) => !v)}
+                      style={{ padding: '6px 8px' }}
+                    >
+                      ▾
+                    </button>
                     <button
                       onClick={async () => {
                         const r = await window.api.pickFolder();
@@ -189,6 +233,34 @@ export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggestD
                       Browse…
                     </button>
                   </div>
+                  {dirMenu && (
+                    <div className="dest-menu">
+                      {groups
+                        .filter((g) => g.dirs.length)
+                        .map((g) => (
+                          <div key={g.title}>
+                            <div className="dest-group">{g.title}</div>
+                            {g.dirs.map((d) => (
+                              <div
+                                key={d}
+                                className={`dest-item ${d === dir ? 'on' : ''}`}
+                                title={d}
+                                onClick={() => {
+                                  setDir(d);
+                                  setDirTouched(true);
+                                  setDirMenu(false);
+                                }}
+                              >
+                                {d}
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                  {guess && !dirTouched && guess.dir && dir === guess.dir && (
+                    <div className="dest-why">{describeReason(guess.reason)}</div>
+                  )}
                 </div>
                 <div className="field row2">
                   <input id="paused" type="checkbox" checked={paused} onChange={(e) => setPaused(e.target.checked)} />

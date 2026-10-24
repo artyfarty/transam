@@ -43,6 +43,8 @@ const api = {
   openRelease: (url: string): Promise<void> => ipcRenderer.invoke('shell:openRelease', url),
   associate: (): Promise<string> => ipcRenderer.invoke('app:associate'),
   getLocale: (): Promise<string> => ipcRenderer.invoke('app:getLocale'),
+  logDest: (entry: Record<string, unknown>): Promise<void> => ipcRenderer.invoke('log:dest', entry),
+  openLogs: (): Promise<string> => ipcRenderer.invoke('log:open'),
   setZoom: (factor: number): Promise<void> => ipcRenderer.invoke('app:setZoom', factor),
   onOpenAdd: (cb: (p: OpenAddPayload) => void): (() => void) => {
     const handler = (_e: IpcRendererEvent, p: OpenAddPayload) => cb(p);

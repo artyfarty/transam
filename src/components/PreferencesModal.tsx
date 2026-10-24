@@ -16,6 +16,8 @@ interface Props {
   onPersonalLabel: (s: string) => void;
   checkUpdates: boolean;
   onCheckUpdates: (on: boolean) => void;
+  guessDest: boolean;
+  onGuessDest: (on: boolean) => void;
   onClose: () => void;
 }
 
@@ -31,6 +33,8 @@ export function PreferencesModal({
   onPersonalLabel,
   checkUpdates,
   onCheckUpdates,
+  guessDest,
+  onGuessDest,
   onClose,
 }: Props) {
   const [busy, setBusy] = useState(false);
@@ -113,6 +117,20 @@ export function PreferencesModal({
             <input type="checkbox" checked={checkUpdates} onChange={(e) => onCheckUpdates(e.target.checked)} />
             <span>Check for updates on startup (GitHub releases)</span>
           </label>
+        </div>
+
+        <div className="field">
+          <label>Adding torrents</label>
+          <label className="cfg-check">
+            <input type="checkbox" checked={guessDest} onChange={(e) => onGuessDest(e.target.checked)} />
+            <span>Guess the download folder from the torrent's name (series, movies, new shows)</span>
+          </label>
+          <div className="row2" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button onClick={() => void window.api.openLogs()} style={{ padding: '4px 10px' }}>
+              Open guess log
+            </button>
+            <span className="personal-preview">what was suggested for each add, and where it went</span>
+          </div>
         </div>
 
         <div className="field">

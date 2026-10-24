@@ -104,13 +104,57 @@ can't navigate the window away to the file.
 Transmission RPC has no directory-listing method, so this mount + mapping is how
 a native folder browser works against the server's filesystem.
 
-## Series heuristic (`src/series.ts`)
+## Destination guess (`src/series.ts`)
 
-`seriesKey(name)` collapses episode/part numbering (`S01E05`, `Part 2`, trailing
-numbers, resolution noise) to a stable key. When adding, the dialog computes the
-key for the new torrent (from the magnet `dn` or `.torrent` name) and suggests
-the download folder most used by existing torrents with the same key — until the
-user edits the destination.
+`suggestDest(name, torrents, recentDirs, remembered)` picks the Add dialog's
+folder from the torrent's name (the magnet `dn`, the `.torrent` name, or the
+user's *Save as* rename) until the user edits the destination. Steps, first hit
+wins:
+
+1. **Same series** — `seriesKey(name)` collapses episode/part numbering
+   (`S01E05`, `Part 2`, trailing numbers), `[group]`/`[CRC]`/`(…)` and
+   resolution/scene tags to a stable key. Among live torrents with the same key,
+   the most recently added one's folder (the latest season you're grabbing).
+2. **Remembered** — the same key in `seriesHist` (localStorage, key → folder),
+   so a series survives its torrents being removed.
+3. **Near match** — ≥2 shared words covering ≥¾ of the shorter name. If both
+   names carry a season and it differs, the suggestion is the *show folder*
+   (`showFolder` strips trailing `Season 3` / `S2 …` / `BD` segments) rather
+   than the other season's folder.
+4. **By kind** — `isSeriesName` (S03, S01E05, 1x05, `season`/`сезон`,
+   anime `- 05`, ranges like `(01-13)` / `(2014-2026)`, `[Batch]`):
+   - *not a series* (movie, program, …): the most recent folder used by a
+     non-series torrent, skipping show folders (a folder whose name matches the
+     torrent in it — `TV Shows/Show` holding `Show.Pack`), so a movie never
+     lands in the show you downloaded last;
+   - *an unknown series*: the parent of the most recent series' show folder
+     (`Anime/Show/S2` → `Anime`), or that folder itself when the torrent sat
+     right in a category folder (a whole-show pack in `TV Shows`). The user then
+     adds the show's own folder. Names with no usable words (all-CJK) are
+     skipped here, as they can't tell a show folder apart.
+5. Otherwise the most recently used folder.
+
+The result also carries the dropdown order: up to 5 folders of the matching kind
+(`top`), then the remaining recent folders (`rest`: the local MRU, then all
+torrent folders by recency). The dialog shows them under a **▾** button, as the
+input's `<datalist>` is filtered by the current value and so can't show a list
+when the field is already filled. A line under the field says why the folder was
+picked (`describeReason`).
+
+Replaying the heuristic over a real ~100-torrent server (each torrent against
+the ones added before it): the exact folder went from 47 to 63 of 107 (plus 4
+where a new series got its correct category folder). The series match was and
+stays 10/10 — the misses all came from the old fallback (the last used folder),
+which put e.g. movies into the show downloaded just before. What's left is mostly names that don't reveal a series (`Show.Pack`) and
+one-off folders.
+
+**Off switch** — Preferences → *Guess the download folder…* (`guessDest`,
+localStorage). Off: the last used folder and the plain MRU list.
+
+**Log** — every add made with a guess appends a JSON line to
+`userData/logs/destination.jsonl` (rotated to `destination.1.jsonl` past 1 MB):
+release name, rename, suggested folder, reason, chosen folder, `overridden`.
+*Open guess log* in Preferences opens the folder. Local only, not in demo mode.
 
 ## Importing from Transmission Remote GUI
 
@@ -143,7 +187,11 @@ saved until they hit Connect.
   tell their torrents apart. The list highlights a chip **bold in a gold frame**
   when it equals the local personal label (`TableMeta.personalLabel`); everyone
   else's labels render as normal chips. The label itself lives on the server like
-  any other Transmission label.
+  any other Transmission label. `torrent-add` only accepts `labels` from
+  rpc-version 17 (Transmission 4.0); 3.x drops the field silently, so after the
+  add we also `torrent-set` the personal label together with the path-rule
+  labels in one call (and mark the id as seen so the rule auto-apply effect
+  doesn't race it and overwrite one set with the other).
 
 ## Durability
 

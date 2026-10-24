@@ -1574,3 +1574,38 @@ table.files select {
 .browse-btn.port-test {
   margin: 4px 0;
 }
+
+/* Add dialog: grouped recent-destination list (▾) and the guess's reason */
+.dest-menu {
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-input);
+  margin-top: 4px;
+}
+.dest-group {
+  padding: 4px 8px 2px;
+  font-size: 10.5px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+.dest-item {
+  padding: 2px 8px 2px 14px;
+  font-size: 11.5px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dest-item:hover {
+  background: var(--hover);
+}
+.dest-item.on {
+  color: var(--accent);
+}
+.dest-why {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}

@@ -4,6 +4,16 @@ Each `## <version>` section becomes the notes of the matching GitHub release
 (`.github/workflows/release.yml` on tagging, `release-notes.yml` when this file
 changes later). Write for users: what changed for them, not the diff.
 
+## 0.4.2 — 2026-10-24
+
+### Improved
+- **Better download-folder guesses.** New episodes still go next to the rest of the show. When the name doesn't match anything you already have, Transam no longer just offers the last folder you used (which put movies into whatever show you'd downloaded last). A movie or other single item now gets the last folder used for one; a new series gets the folder where your shows live (e.g. *Anime* or *TV Shows*), so you only add the show's own folder. Names that are close to an existing torrent's name count too, and a new season of a known show gets that show's folder.
+- **See why.** The Add dialog shows why it picked the folder, and a **▾** button next to it lists the five best matching recent folders first, then the rest.
+- **Can be turned off** in Preferences (*Guess the download folder…*). Every add is written to a local log (*Open guess log* in Preferences), so a bad guess can be looked into later.
+
+### Fixed
+- **The personal label is actually applied now.** Transmission 3.x silently ignores labels sent with a new torrent, so on those servers torrents never got it. Transam now sets it right after adding (together with the label rules).
+
 ## 0.4.1 — 2026-10-12
 
 ### Fixed
