@@ -13,6 +13,7 @@ import { TorrentStatus } from '../../shared/types';
 import { humanSize, speed, percent, ratio, eta, statusText, labelColor, dateTime, IS_MAC } from '../format';
 import { StatusIcon } from './icons';
 import { loadJSON, saveJSON } from '../persist';
+import type { NotifyOverride } from '../notify';
 import type { SortState } from '../sort';
 
 const ROW_H = 24;
@@ -34,10 +35,19 @@ const columns: ColumnDef<Torrent>[] = [
     size: 360,
     enableHiding: false,
     cell: ({ row, table }) => {
-      const mine = (table.options.meta as TableMeta).personalLabel;
+      const { personalLabel: mine, notifyOverrides } = table.options.meta as TableMeta;
+      const notify = notifyOverrides[row.original.hashString]?.mode;
       return (
         <>
           <span className="ellip">{row.original.name}</span>
+          {notify && (
+            <span
+              className={`notify-mark ${notify}`}
+              title={notify === 'always' ? 'Will notify when done' : "Won't notify when done"}
+            >
+              <BellIcon off={notify === 'never'} />
+            </span>
+          )}
           {row.original.labels?.map((l) => (
             <span
               key={l}
@@ -120,15 +130,27 @@ interface Props {
   scrollToId?: number;
   globalRatio: { enabled: boolean; limit: number };
   personalLabel: string;
+  notifyOverrides: Record<string, { mode: NotifyOverride }>;
   onContext: (x: number, y: number) => void;
 }
 
 interface TableMeta {
   globalRatio: { enabled: boolean; limit: number };
   personalLabel: string;
+  notifyOverrides: Record<string, { mode: NotifyOverride }>;
 }
 
-export function TorrentTable({ torrents, selected, onSelect, sort, onSort, busy, scrollToId, globalRatio, personalLabel, onContext }: Props) {
+function BellIcon({ off }: { off?: boolean }) {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      <path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11z" />
+      <path d="M6.5 14a1.6 1.6 0 0 0 3 0" />
+      {off && <path d="M2 2l12 12" />}
+    </svg>
+  );
+}
+
+export function TorrentTable({ torrents, selected, onSelect, sort, onSort, busy, scrollToId, globalRatio, personalLabel, notifyOverrides, onContext }: Props) {
   const parentRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const anchor = useRef<number | null>(null);
@@ -149,7 +171,7 @@ export function TorrentTable({ torrents, selected, onSelect, sort, onSort, busy,
     enableColumnResizing: true,
     getCoreRowModel: getCoreRowModel(),
     defaultColumn: { minSize: 44 },
-    meta: { globalRatio, personalLabel } satisfies TableMeta,
+    meta: { globalRatio, personalLabel, notifyOverrides } satisfies TableMeta,
   });
 
   const rows = table.getRowModel().rows;

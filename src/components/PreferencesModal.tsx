@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { LabelRule } from '../labelRules';
 import { labelColor } from '../format';
+import { LONG_DAYS_CHOICES, NOTIFY_POLICY_LABEL, type NotifyPolicy } from '../notify';
 
 type Theme = 'dark' | 'light';
 
@@ -18,6 +19,10 @@ interface Props {
   onCheckUpdates: (on: boolean) => void;
   guessDest: boolean;
   onGuessDest: (on: boolean) => void;
+  notifyPolicy: NotifyPolicy;
+  onNotifyPolicy: (p: NotifyPolicy) => void;
+  notifyLongDays: number;
+  onNotifyLongDays: (d: number) => void;
   onClose: () => void;
 }
 
@@ -35,12 +40,22 @@ export function PreferencesModal({
   onCheckUpdates,
   guessDest,
   onGuessDest,
+  notifyPolicy,
+  onNotifyPolicy,
+  notifyLongDays,
+  onNotifyLongDays,
   onClose,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [openAtLogin, setOpenAtLogin] = useState(false);
   const [minTray, setMinTray] = useState(false);
+  const [testMsg, setTestMsg] = useState('');
+
+  async function testNotification() {
+    const used = await window.api.notify({ kind: 'test', title: 'Transam', body: 'Notifications work.' });
+    setTestMsg(used.length ? 'Sent — if nothing appeared, check the OS notification settings for Transam.' : "This system doesn't support notifications.");
+  }
 
   // Autostart + tray are owned by the main process; reflect their real state.
   useEffect(() => {
@@ -131,6 +146,43 @@ export function PreferencesModal({
             </button>
             <span className="personal-preview">what was suggested for each add, and where it went</span>
           </div>
+        </div>
+
+        <div className="field">
+          <label>Notify when a download finishes</label>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <select style={{ flex: 1 }} value={notifyPolicy} onChange={(e) => onNotifyPolicy(e.target.value as NotifyPolicy)}>
+              {(Object.keys(NOTIFY_POLICY_LABEL) as NotifyPolicy[]).map((p) => (
+                <option key={p} value={p}>
+                  {NOTIFY_POLICY_LABEL[p]}
+                </option>
+              ))}
+            </select>
+            <button onClick={() => void testNotification()} style={{ padding: '4px 10px' }}>
+              Test
+            </button>
+          </div>
+          {notifyPolicy === 'long' && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+              <span>Long = taking</span>
+              <select style={{ width: 'auto' }} value={notifyLongDays} onChange={(e) => onNotifyLongDays(Number(e.target.value))}>
+                {LONG_DAYS_CHOICES.map((d) => (
+                  <option key={d} value={d}>
+                    {d === 1 ? '1 day' : `${d} days`}
+                  </option>
+                ))}
+              </select>
+              <span>or more</span>
+            </div>
+          )}
+          <div className="personal-preview">
+            {notifyPolicy === 'mine' && !personalLabel.trim()
+              ? 'Set a personal label below — "mine" means torrents carrying it.'
+              : notifyPolicy === 'long'
+                ? 'Counted from when the torrent was added, or from when more of its files were selected — so ticking one more file in an old torrent doesn\'t count as long.'
+                : 'Any torrent can override this: right-click → Notify when done, or when adding it.'}
+          </div>
+          {testMsg && <div className="personal-preview">{testMsg}</div>}
         </div>
 
         <div className="field">

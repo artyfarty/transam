@@ -3,6 +3,7 @@ import type { OpenAddPayload, TorrentPreview } from '../../shared/types';
 import { humanSize } from '../format';
 import { describeReason, type DestReason, type DestSuggestion } from '../series';
 import { badName, selectStem } from './RenameDialog';
+import { NOTIFY_POLICY_LABEL, type NotifyOverride, type NotifyPolicy } from '../notify';
 
 interface Props {
   prefill?: OpenAddPayload | null;
@@ -10,6 +11,8 @@ interface Props {
   defaultDir?: string;
   /** destination guess from the torrent's name; absent when guessing is off */
   suggest?: (name: string) => DestSuggestion;
+  /** the Preferences policy, shown as the "default" choice */
+  notifyDefault: NotifyPolicy;
   /**
    * `name` is set only when the user renamed it (the daemon renames right after
    * adding); `guess` is what was suggested, for the destination log
@@ -20,6 +23,8 @@ interface Props {
     downloadDir?: string;
     paused: boolean;
     name?: string;
+    /** per-torrent notification override; absent = follow Preferences */
+    notify?: NotifyOverride;
     guess?: { dir?: string; reason: DestReason; release: string };
   }) => Promise<void>;
   onCancel: () => void;
@@ -32,7 +37,7 @@ const TOP_GROUP: Partial<Record<DestReason['kind'], string>> = {
   otherSeason: 'This show',
 };
 
-export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggest, onAdd, onCancel }: Props) {
+export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggest, notifyDefault, onAdd, onCancel }: Props) {
   const opened = !!(prefill?.url || prefill?.metainfo);
   const [step, setStep] = useState<'source' | 'preview'>(opened ? 'preview' : 'source');
   const [url, setUrl] = useState(prefill?.url ?? '');
@@ -43,6 +48,7 @@ export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggest,
   const [dir, setDir] = useState(defaultDir);
   const [dirTouched, setDirTouched] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [notify, setNotify] = useState<NotifyOverride | ''>('');
   // what the torrent (single file) or its top folder will be called on disk
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -105,6 +111,7 @@ export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggest,
         downloadDir: dir.trim() || undefined,
         paused,
         name: renamed ? n : undefined,
+        notify: notify || undefined,
         guess: guess ? { dir: guess.dir, reason: guess.reason, release: preview.name } : undefined,
       });
     } catch (e) {
@@ -267,6 +274,14 @@ export function AddDialog({ prefill, suggestions = [], defaultDir = '', suggest,
                   <label htmlFor="paused" style={{ cursor: 'pointer' }}>
                     Add paused
                   </label>
+                </div>
+                <div className="field">
+                  <label htmlFor="notify">Notify when done</label>
+                  <select id="notify" value={notify} onChange={(e) => setNotify(e.target.value as NotifyOverride | '')}>
+                    <option value="">As in Preferences ({NOTIFY_POLICY_LABEL[notifyDefault].toLowerCase()})</option>
+                    <option value="always">Yes</option>
+                    <option value="never">No</option>
+                  </select>
                 </div>
                 <div className="err">{err}</div>
                 <div className="actions">

@@ -5,7 +5,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { TransmissionClient } from './transmission';
 import { TORRENT_FIELDS, DETAIL_FIELDS } from '../shared/types';
-import type { ServerConfig, RpcResult, OpenAddPayload, TorrentPreview, OpenPathResult, UpdateInfo } from '../shared/types';
+import type { ServerConfig, RpcResult, OpenAddPayload, TorrentPreview, OpenPathResult, UpdateInfo, AppNotification } from '../shared/types';
+import { Notifier, NativeSink } from './notify';
 import { parseTorrentFile } from './bencode';
 import { importProfiles } from './importTransgui';
 import { DEMO, demoConfig, demoHandle } from './demo';
@@ -15,6 +16,9 @@ let client: TransmissionClient | null = null;
 let pendingOpen: OpenAddPayload[] = [];
 let tray: Tray | null = null;
 let minimizeToTray = false;
+let notifier: Notifier | null = null;
+/** = build.appId; Windows ties toasts and the taskbar to it */
+const APP_ID = 'dev.transam.app';
 
 // --- local config (kept in userData, never in the repo) ---------------------
 function configPath(): string {
@@ -391,6 +395,16 @@ function registerIpc(): void {
     return { ok: true };
   });
 
+  // Renderer-decided notifications (src/notify.ts) → every available sink.
+  // A click brings the window back (also from the tray) and tells the renderer.
+  ipcMain.handle('app:notify', (_e, n: AppNotification): string[] => {
+    notifier ??= new Notifier([new NativeSink(APP_ID, path.join(__dirname, '../../dist/icon.png'))], (clicked) => {
+      showWindow();
+      win?.webContents.send('notification-click', clicked);
+    });
+    return notifier.notify(n);
+  });
+
   ipcMain.handle('app:checkUpdate', async (): Promise<UpdateInfo | null> => checkUpdate());
   // only ever our own GitHub release pages
   ipcMain.handle('shell:openRelease', (_e, url: string) => {
@@ -681,7 +695,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
-    if (process.platform === 'win32') app.setAppUserModelId('dev.transam.app');
+    if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
     registerIpc();
     buildMenu();
     createWindow();

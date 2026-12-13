@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
-import type { ServerConfig, RpcResult, OpenAddPayload, TorrentPreview, ImportResult, AppPrefs, OpenPathResult, UpdateInfo } from '../shared/types';
+import type { ServerConfig, RpcResult, OpenAddPayload, TorrentPreview, ImportResult, AppPrefs, OpenPathResult, UpdateInfo, AppNotification } from '../shared/types';
 
 // The typed surface exposed to the renderer as window.api.
 const api = {
@@ -50,6 +50,12 @@ const api = {
     const handler = (_e: IpcRendererEvent, p: OpenAddPayload) => cb(p);
     ipcRenderer.on('open-add', handler);
     return () => ipcRenderer.removeListener('open-add', handler);
+  },
+  notify: (n: AppNotification): Promise<string[]> => ipcRenderer.invoke('app:notify', n),
+  onNotificationClick: (cb: (n: AppNotification) => void): (() => void) => {
+    const handler = (_e: IpcRendererEvent, n: AppNotification) => cb(n);
+    ipcRenderer.on('notification-click', handler);
+    return () => ipcRenderer.removeListener('notification-click', handler);
   },
   onMenuAction: (cb: (action: string) => void): (() => void) => {
     const handler = (_e: IpcRendererEvent, action: string) => cb(action);

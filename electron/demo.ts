@@ -228,6 +228,7 @@ function torrents(): Torrent[] {
       downloadedEver: Math.round(sizeWhenDone * percentDone),
       uploadedEver: Math.round(sizeWhenDone * (r.uploadRatio ?? 0)),
       queuePosition: i,
+      hashString: 'demo' + String(r.id).padStart(36, '0'),
     } as Torrent;
   });
 }

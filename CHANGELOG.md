@@ -4,6 +4,15 @@ Each `## <version>` section becomes the notes of the matching GitHub release
 (`.github/workflows/release.yml` on tagging, `release-notes.yml` when this file
 changes later). Write for users: what changed for them, not the diff.
 
+## 0.5.0 — 2026-12-14
+
+### New
+- **Notifications when downloads finish.** Off by default — pick what you want in Preferences: *all torrents*, *only mine* (the ones with your personal label), or *only long downloads* (taking a week or more; adjustable). *Test* shows whether notifications reach you.
+- **Per-torrent choice.** Right-click → *Notify when done* (or the new field in the Add dialog) to always or never get one for a particular torrent, whatever the general setting. A bell next to the name shows it.
+- "Long" counts from when the torrent was added — or from when you last selected more of its files, so picking one more episode in an old torrent doesn't count as a long download.
+- Clicking a notification opens Transam (also from the tray) and selects the torrent. Downloads that finished while Transam was closed are reported the next time it starts.
+- On Windows, a portable copy of Transam adds itself to the Start menu the first time it shows a notification (Windows only shows notifications of apps that are there).
+
 ## 0.4.2 — 2026-10-24
 
 ### Improved

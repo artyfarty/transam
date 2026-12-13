@@ -49,6 +49,8 @@ view that issues intents over IPC.
 | `shell:openPath` / `shell:showItem` | open / reveal a daemon path locally → `OpenPathResult` |
 | `app:checkUpdate` | latest GitHub release newer than this build → `UpdateInfo`, else null |
 | `shell:openRelease` | open a release page (only this repo's `/releases/` URLs) |
+| `app:notify` | show an `AppNotification` through every available sink → ids of the sinks that took it |
+| `notification-click` (main→renderer) | a notification was clicked (window already brought up) |
 | `menu-action` (main→renderer) | native menu item clicked |
 | `open-add` (main→renderer) | OS opened a magnet/.torrent |
 
@@ -192,6 +194,66 @@ saved until they hit Connect.
   add we also `torrent-set` the personal label together with the path-rule
   labels in one call (and mark the id as seen so the rule auto-apply effect
   doesn't race it and overwrite one set with the other).
+
+## Notifications
+
+Split in two: the **renderer decides what** is worth telling (`src/notify.ts`),
+**main decides how** (`electron/notify.ts`). The renderer sends a typed
+`AppNotification` (`shared/types.ts`, a union on `kind`: `torrent-done`,
+`torrents-done`, `test`) over `app:notify`; main's `Notifier` hands it to each
+`NotificationSink` that is `available()`. The only sink today is `NativeSink`
+— Electron's `Notification`, i.e. a Windows toast, macOS Notification Center,
+libnotify on Linux. A new channel (push service, webhook…) is one more class
+implementing `NotificationSink`; a new event is one more `kind`. A click shows
+the window (also from the tray) and sends `notification-click`, and the
+renderer selects the torrent(s), resetting the filter/search so they're visible.
+
+Platform notes:
+- **Windows** shows toasts only for an app with a Start-menu shortcut carrying
+  its AppUserModelID (`dev.transam.app` = `build.appId`, also set with
+  `setAppUserModelId`). The NSIS installer creates one; a portable copy doesn't,
+  so before the first toast `NativeSink` creates
+  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Transam.lnk` if no shortcut by
+  that name exists (not in dev — it would point at `electron.exe`). The very
+  first toast right after creating it may still be dropped by Windows.
+- **macOS**: the first notification triggers the system permission prompt.
+- **WSL / Linux without a notification daemon**: `Notification.isSupported()`
+  is false and nothing is shown; Preferences → *Test* says so.
+- The Notification object is kept referenced until clicked/closed — on Windows
+  a garbage-collected one loses its click handler.
+
+**Finish detection** (`FinishTracker`, fed every poll): a finish is an
+incomplete → complete transition (`leftUntilDone` reaches 0) where
+`downloadedEver` grew **and** `sizeWhenDone` didn't shrink. That filters out
+the other ways a torrent turns "complete": deselecting the files still missing
+(`sizeWhenDone` drops, nothing downloaded) and a verify that finds the data
+already there (check states are skipped, the pre-check sample is kept).
+
+**Catch-up**: the last time the app watched each server (`notifySeen`,
+localStorage, keyed `host:port/rpcPath`, saved every 30 s, on each finish and on
+unload) lets the first poll after a restart notify about torrents whose
+`doneDate` is newer — only ones that actually downloaded something
+(`downloadedEver > 0`, `doneDate > addedDate`). A deselection made while the
+app was closed can't be told apart there and may produce a stray notification.
+More than 3 finishes at once become one summary notification.
+
+**Policy** (Preferences, `notifyPolicy`, default **off**): `off` / `all` /
+`mine` (torrents carrying the personal label) / `long` (took ≥ N days,
+`notifyLongDays`, default 7). **Per-torrent override**
+(`notifyOverrides`, keyed by info-hash): *always* / *never* / absent = follow
+the policy — set from the context menu (*Notify when done ▸*) or the Add dialog,
+shown as a bell next to the name. Both are local to this client, not stored on
+the daemon: they're about the person at this computer, and the server is
+shared. Overrides of torrents gone for 30 days are dropped on the first poll.
+
+**"Long"** is measured from the start of the current *download run*, not from
+`addedDate` alone: a torrent that was complete and goes incomplete again (more
+files selected) starts a new run at the moment that's observed
+(`notifySince`, per server, persisted so it survives a restart). So ticking one
+more episode in a months-old torrent isn't a long download. A torrent that has
+never been complete runs from `addedDate`. If the re-selection happened while
+the app was closed, the run counts from when it was first seen — erring short,
+since a false "long" is worse than a missed one. Time spent paused counts.
 
 ## Durability
 

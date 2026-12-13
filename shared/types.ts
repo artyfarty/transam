@@ -261,3 +261,17 @@ export interface UpdateInfo {
   latest: string;
   url: string;
 }
+
+/**
+ * Something worth telling the user about outside the window (an OS toast for
+ * now). `kind` names the event so sinks and click handling can tell them apart;
+ * new events add a member here.
+ */
+export type AppNotification = {
+  title: string;
+  body: string;
+} & (
+  | { kind: 'torrent-done'; /** info-hash of the torrent to select on click */ hash: string }
+  | { kind: 'torrents-done'; hashes: string[] }
+  | { kind: 'test' }
+);

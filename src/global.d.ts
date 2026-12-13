@@ -1,4 +1,4 @@
-import type { ServerConfig, RpcResult, OpenAddPayload, TorrentPreview, ImportResult, AppPrefs, OpenPathResult, UpdateInfo } from '../shared/types';
+import type { ServerConfig, RpcResult, OpenAddPayload, TorrentPreview, ImportResult, AppPrefs, OpenPathResult, UpdateInfo, AppNotification } from '../shared/types';
 
 declare global {
   interface Window {
@@ -36,6 +36,9 @@ declare global {
       openLogs(): Promise<string>;
       setZoom(factor: number): Promise<void>;
       onOpenAdd(cb: (p: OpenAddPayload) => void): () => void;
+      /** show a notification; resolves to the sinks that delivered it (empty = none could) */
+      notify(n: AppNotification): Promise<string[]>;
+      onNotificationClick(cb: (n: AppNotification) => void): () => void;
       onMenuAction(cb: (action: string) => void): () => void;
     };
   }

@@ -20,6 +20,14 @@ import { seriesKey, suggestDest } from './series';
 import { DEFAULT_LABEL_RULES, labelsForPath, type LabelRule } from './labelRules';
 import { setDateLocale, REVEAL_LABEL } from './format';
 import { loadJSON, saveJSON } from './persist';
+import {
+  FinishTracker,
+  finishNotifications,
+  wantsNotify,
+  NOTIFY_POLICY_LABEL,
+  type NotifyOverride,
+  type NotifyPolicy,
+} from './notify';
 
 const POLL_MS = 1500;
 
@@ -183,6 +191,30 @@ export function App() {
   // can tell their own torrents apart. Highlighted gold in the list (it's mine).
   const [personalLabel, setPersonalLabel] = useState<string>(() => loadJSON('personalLabel', ''));
   useEffect(() => saveJSON('personalLabel', personalLabel), [personalLabel]);
+
+  // "Download finished" notifications (src/notify.ts). Policy + per-torrent
+  // overrides are local to this client (keyed by info-hash), not on the server:
+  // they're about who sits at this computer.
+  const [notifyPolicy, setNotifyPolicy] = useState<NotifyPolicy>(() => loadJSON('notifyPolicy', 'off'));
+  useEffect(() => saveJSON('notifyPolicy', notifyPolicy), [notifyPolicy]);
+  const [notifyLongDays, setNotifyLongDays] = useState<number>(() => loadJSON('notifyLongDays', 7));
+  useEffect(() => saveJSON('notifyLongDays', notifyLongDays), [notifyLongDays]);
+  const [notifyOverrides, setNotifyOverrides] = useState<Record<string, { mode: NotifyOverride; seen: number }>>(() =>
+    loadJSON('notifyOverrides', {}),
+  );
+  useEffect(() => saveJSON('notifyOverrides', notifyOverrides), [notifyOverrides]);
+  const setOverride = useCallback((hashes: string[], mode: NotifyOverride | undefined) => {
+    const seen = Math.floor(Date.now() / 1000);
+    setNotifyOverrides((prev) => {
+      const next = { ...prev };
+      for (const h of hashes) {
+        if (!h) continue;
+        if (mode) next[h] = { mode, seen };
+        else delete next[h];
+      }
+      return next;
+    });
+  }, []);
   // Torrents waiting for the Add dialog (OS handoff, drag-and-drop); shown one
   // at a time — the dialog remounts per item (keyed by id).
   const [addQueue, setAddQueue] = useState<{ id: number; p: OpenAddPayload }[]>([]);
@@ -366,6 +398,60 @@ export function App() {
     };
   }, [config, poll]);
 
+  // Watch each poll for finished downloads and notify per policy/override.
+  // Tracking runs even with notifications off, so an override set later (or a
+  // policy switched on) knows where each download run started.
+  const finishWatch = useRef<{ key: string; tracker: FinishTracker } | null>(null);
+  const seenSaved = useRef(0);
+  const saveSeen = useCallback((key: string, now: number) => {
+    seenSaved.current = now;
+    saveJSON('notifySeen', { ...loadJSON<Record<string, number>>('notifySeen', {}), [key]: Math.floor(now) });
+  }, []);
+  useEffect(() => {
+    if (!connected || !config || !torrents.length) return;
+    const key = `${config.host}:${config.port}${config.rpcPath}`;
+    const now = Date.now() / 1000;
+    let seenUntil: number | undefined;
+    if (finishWatch.current?.key !== key) {
+      const since = loadJSON<Record<string, Record<string, number>>>('notifySince', {})[key] ?? {};
+      finishWatch.current = { key, tracker: new FinishTracker(since) };
+      seenUntil = loadJSON<Record<string, number>>('notifySeen', {})[key];
+      // first look at this server this session: refresh the overrides of its
+      // torrents, forget ones whose torrent has been gone for a month
+      const present = new Set(torrents.map((t) => t.hashString));
+      setNotifyOverrides((prev) => {
+        const next: typeof prev = {};
+        for (const [h, o] of Object.entries(prev)) {
+          if (present.has(h)) next[h] = { ...o, seen: Math.floor(now) };
+          else if (now - o.seen < 30 * 86400) next[h] = o;
+        }
+        return next;
+      });
+    }
+    const { tracker } = finishWatch.current;
+    const finishes = tracker.update(torrents, now, seenUntil);
+    const since = tracker.takeSince();
+    if (since) saveJSON('notifySince', { ...loadJSON('notifySince', {}), [key]: since });
+    // remember how far we've watched, so a restart only catches up on what it missed
+    if (finishes.length || now - seenSaved.current > 30) saveSeen(key, now);
+    const wanted = finishes.filter((f) =>
+      wantsNotify(f, {
+        policy: notifyPolicy,
+        longDays: notifyLongDays,
+        personalLabel,
+        override: notifyOverrides[f.t.hashString]?.mode,
+      }),
+    );
+    for (const n of finishNotifications(wanted, notifyLongDays)) void window.api.notify(n);
+    // runs per poll result; the prefs are read as they are at that moment
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [torrents]);
+  useEffect(() => {
+    const flush = () => finishWatch.current && saveSeen(finishWatch.current.key, Date.now() / 1000);
+    window.addEventListener('beforeunload', flush);
+    return () => window.removeEventListener('beforeunload', flush);
+  }, [saveSeen]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = torrents.filter(
@@ -379,6 +465,23 @@ export function App() {
   }, []);
 
   const ids = useMemo(() => [...selected], [selected]);
+
+  // A clicked notification (main already brought the window up) selects its torrents.
+  const torrentsRef = useRef(torrents);
+  torrentsRef.current = torrents;
+  useEffect(
+    () =>
+      window.api.onNotificationClick((n) => {
+        const hashes = n.kind === 'torrent-done' ? [n.hash] : n.kind === 'torrents-done' ? n.hashes : [];
+        const hit = torrentsRef.current.filter((t) => hashes.includes(t.hashString));
+        if (!hit.length) return;
+        // make sure the list shows them
+        setSearch('');
+        setFilter({ kind: 'cat', id: 'all' });
+        setSelected(new Set(hit.map((t) => t.id)));
+      }),
+    [],
+  );
 
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -532,6 +635,18 @@ export function App() {
     if (t) void openDaemonPath('reveal', `${t.downloadDir.replace(/\/+$/, '')}/${t.name}`, t.downloadDir);
   }
 
+  // per-torrent override: follow the policy / always / never (checked when all selected agree)
+  function notifyMenu(): MenuItem[] {
+    const hashes = torrents.filter((t) => ids.includes(t.id)).map((t) => t.hashString);
+    const modes = new Set<NotifyOverride | undefined>(hashes.map((h) => notifyOverrides[h]?.mode));
+    const is = (m: NotifyOverride | undefined) => modes.size === 1 && modes.has(m);
+    const policy = NOTIFY_POLICY_LABEL[notifyPolicy].toLowerCase();
+    return [
+      { label: `As in Preferences (${notifyPolicy === 'long' ? `${policy}, ${notifyLongDays}+ days` : policy})`, checked: is(undefined), onClick: () => setOverride(hashes, undefined) },
+      { label: 'Always notify', checked: is('always'), onClick: () => setOverride(hashes, 'always') },
+      { label: 'Never notify', checked: is('never'), onClick: () => setOverride(hashes, 'never') },
+    ];
+  }
   const menuItems: MenuItem[] = [
     { label: 'Start', onClick: () => act('start') },
     { label: 'Start now', onClick: () => act('start-now') },
@@ -544,6 +659,7 @@ export function App() {
     { label: 'Verify', onClick: () => act('verify') },
     { label: 'Reannounce', onClick: () => act('reannounce') },
     { label: 'Set location…', onClick: relocate },
+    { label: 'Notify when done', submenu: notifyMenu() },
     { separator: true },
     { label: 'Remove', onClick: () => act('remove') },
     { label: 'Remove + delete data', danger: true, onClick: () => act('remove-data') },
@@ -677,6 +793,7 @@ export function App() {
             scrollToId={ids.length === 1 ? ids[0] : undefined}
             globalRatio={globalRatio}
             personalLabel={personalLabel}
+            notifyOverrides={notifyOverrides}
             onContext={(x, y) => setMenu({ x, y })}
           />
           <Splitter
@@ -719,6 +836,10 @@ export function App() {
           onCheckUpdates={setCheckUpdates}
           guessDest={guessDest}
           onGuessDest={setGuessDest}
+          notifyPolicy={notifyPolicy}
+          onNotifyPolicy={setNotifyPolicy}
+          notifyLongDays={notifyLongDays}
+          onNotifyLongDays={setNotifyLongDays}
           onClose={() => setShowPrefs(false)}
         />
       )}
@@ -797,6 +918,7 @@ export function App() {
           suggestions={dirSuggestions}
           defaultDir={recentDirs[0] ?? ''}
           suggest={guessDest ? suggestFor : undefined}
+          notifyDefault={notifyPolicy}
           onCancel={closeAdd}
           onAdd={async (opts) => {
             const mine = personalLabel.trim();
@@ -821,6 +943,8 @@ export function App() {
               });
             const args = r.arguments as Record<string, { id: number; name: string; hashString: string } | undefined>;
             const added = args?.['torrent-added'];
+            const hash = (added ?? args?.['torrent-duplicate'])?.hashString;
+            if (opts.notify && hash) setOverride([hash], opts.notify);
             // torrent-add only takes `labels` from rpc-version 17 (Transmission 4);
             // older daemons drop it silently, so set them explicitly. The path
             // rules go in the same call — the auto-apply effect would otherwise

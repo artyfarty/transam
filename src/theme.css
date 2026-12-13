@@ -923,6 +923,41 @@ table.files select {
 .ctx-item.disabled:hover {
   background: transparent;
 }
+.ctx-item.has-sub {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.ctx-arrow {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--text-dim);
+}
+.ctx-check {
+  display: inline-block;
+  width: 16px;
+  font-size: 9px;
+  color: var(--accent);
+}
+.ctx-sub {
+  position: absolute;
+  left: 100%;
+  top: -5px;
+  cursor: default;
+}
+.ctx.flip .ctx-sub {
+  left: auto;
+  right: 100%;
+}
+.notify-mark {
+  flex: none;
+  margin-left: 4px;
+  color: var(--text-dim);
+  display: inline-flex;
+}
+.notify-mark.always {
+  color: var(--accent);
+}
 .ctx-sep {
   height: 1px;
   background: var(--border);
